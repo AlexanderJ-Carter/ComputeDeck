@@ -567,7 +567,7 @@ class ClusterProvider {
         iconPath: nodeIcon(node),
         contextValue: `node-${node.state || 'unknown'}`,
         tooltip,
-        command: { command: 'computedeck.nodeMenu', title: t('节点操作'), arguments: [node] },
+        command: { command: 'computedeck.nodeSummary', title: t('节点概况'), arguments: [node] },
       });
     });
     sections.push(
@@ -1906,6 +1906,11 @@ function buildWorkbenchHtml(webview) {
     .node-row {
       display: flex; align-items: center; gap: 10px; padding: 8px 10px;
       border: 1px solid var(--cd-line); border-radius: 8px; background: var(--cd-soft);
+      cursor: pointer; width: 100%; text-align: left; color: inherit; font: inherit;
+    }
+    .node-row:hover {
+      border-color: color-mix(in srgb, var(--vscode-focusBorder, #4a9) 45%, var(--cd-line));
+      background: color-mix(in srgb, var(--vscode-list-hoverBackground, #8882) 70%, var(--cd-soft));
     }
     .node-row strong { min-width: 7rem; }
     .node-row span { color: var(--vscode-descriptionForeground, #667); font-size: 12px; }
@@ -2162,8 +2167,11 @@ function buildWorkbenchHtml(webview) {
       const nodes = el('nodeList');
       nodes.replaceChildren();
       for (const node of state.nodes || []) {
-        const row = document.createElement('div');
+        const row = document.createElement('button');
+        row.type = 'button';
         row.className = 'node-row';
+        row.title = '点击打开节点操作';
+        row.addEventListener('click', () => vscode.postMessage({ command: 'nodeMenu', node: node.name }));
         const name = document.createElement('strong');
         name.textContent = node.name;
         const meta = document.createElement('span');
@@ -2324,6 +2332,10 @@ function showWorkbench() {
       await vscode.commands.executeCommand('computedeck.openAccess');
       return;
     }
+    if (command === 'nodeMenu') {
+      await nodeMenu(msg.node);
+      return;
+    }
     const map = {
       openDashboard: 'computedeck.openDashboard',
       openAssistant: 'computedeck.openAssistant',
@@ -2444,11 +2456,8 @@ async function openNodeTerminal(nodeArg) {
   terminal.show();
 }
 
-async function nodeMenu(nodeArg) {
-  const node = nodeFromArg(nodeArg) || (await pickNode());
-  if (!node) return;
-  const offline = node.liveness_state === 'offline' || node.state === 'offline';
-  const detail = [
+function nodeDetailLine(node) {
+  return [
     t('状态：{0}', stateLabel(node)),
     node.counted
       ? t('GPU：{0} 空闲 / {1} 占用 / 共 {2}', node.free, node.used, node.total ?? '-')
@@ -2457,6 +2466,33 @@ async function nodeMenu(nodeArg) {
   ]
     .filter(Boolean)
     .join(' · ');
+}
+
+async function nodeSummary(nodeArg) {
+  const node = nodeFromArg(nodeArg) || (await pickNode());
+  if (!node) return;
+  const detail = nodeDetailLine(node);
+  output.show(true);
+  output.appendLine(`\n=== ${node.name} ===`);
+  output.appendLine(detail);
+  if (node.last_seen) output.appendLine(t('最后成功探活：{0}', node.last_seen));
+  if (node.liveness_error) output.appendLine(t('错误：{0}', node.liveness_error));
+  vscode.window
+    .showInformationMessage(t('{0} · {1}', node.name, detail), t('节点操作'), t('在大屏里看'))
+    .then((choice) => {
+      if (choice === t('节点操作')) return nodeMenu(node);
+      if (choice === t('在大屏里看')) {
+        return openControlUi(`/#/cluster/${encodeURIComponent(node.name)}`, t('ComputeDeck · 节点'));
+      }
+      return undefined;
+    });
+}
+
+async function nodeMenu(nodeArg) {
+  const node = nodeFromArg(nodeArg) || (await pickNode());
+  if (!node) return;
+  const offline = node.liveness_state === 'offline' || node.state === 'offline';
+  const detail = nodeDetailLine(node);
   const choices = [
     {
       label: t('$(info) 节点概况'),
@@ -2474,24 +2510,21 @@ async function nodeMenu(nodeArg) {
     { label: t('$(copy) 复制节点名'), action: 'copy' },
   ].map((x) => ({
     label:
-      offline && ['terminal', 'preset', 'free'].includes(x.action) ? `$(warning) ${x.label.replace(/^\$\([^)]+\)\s*/, '')}` : x.label,
+      offline && ['terminal', 'preset', 'free'].includes(x.action)
+        ? `$(warning) ${x.label.replace(/^\$\([^)]+\)\s*/, '')}`
+        : x.label,
     action: x.action,
     description:
       x.description ||
       (offline && ['terminal', 'preset', 'free'].includes(x.action) ? t('节点离线') : ''),
   }));
   const picked = await vscode.window.showQuickPick(choices, {
-    placeHolder: t('左键菜单 · {0}', `${node.name} · ${stateLabel(node)}`),
+    placeHolder: t('节点操作 · {0}', `${node.name} · ${stateLabel(node)}`),
   });
   if (!picked) return;
   switch (picked.action) {
     case 'summary':
-      output.show(true);
-      output.appendLine(`\n=== ${node.name} ===`);
-      output.appendLine(detail);
-      if (node.last_seen) output.appendLine(t('最后成功探活：{0}', node.last_seen));
-      if (node.liveness_error) output.appendLine(t('错误：{0}', node.liveness_error));
-      return;
+      return nodeSummary(node);
     case 'terminal':
       if (offline) {
         vscode.window.showWarningMessage(t('节点离线，SSH 终端可能无法连接'));
@@ -2500,7 +2533,10 @@ async function nodeMenu(nodeArg) {
     case 'preset':
       return runPreset(node);
     case 'dashboard':
-      return openControlUi('/#/cluster', t('ComputeDeck · 节点'));
+      return openControlUi(
+        `/#/cluster/${encodeURIComponent(node.name)}`,
+        t('ComputeDeck · 节点')
+      );
     case 'cordon':
       return toggleCordon(node);
     case 'free':
@@ -2751,6 +2787,16 @@ function buildAssistantPanelHtml(webview) {
       padding: 0 4px; border-radius: 4px;
       background: color-mix(in srgb, var(--vscode-foreground) 8%, transparent);
     }
+    .bubble.markdown pre {
+      margin: 6px 0; padding: 8px 10px; border-radius: 8px; overflow: auto;
+      background: color-mix(in srgb, var(--vscode-foreground) 6%, transparent);
+      border: 1px solid var(--line); font-size: 12px; line-height: 1.45;
+    }
+    .bubble.markdown pre code { padding: 0; background: transparent; }
+    .bubble.markdown .md-heading { margin: 8px 0 4px; font-size: 13px; font-weight: 700; }
+    .bubble.markdown blockquote {
+      margin: 6px 0; padding: 4px 10px; border-left: 3px solid var(--line); color: var(--muted);
+    }
     .role { font-size: 10.5px; color: var(--muted); padding: 0 3px; }
     .history {
       display: none; border-bottom: 1px solid var(--line); padding: 8px 12px 10px;
@@ -2814,7 +2860,7 @@ function buildAssistantPanelHtml(webview) {
       </label>
     </div>
     <div id="historyList"></div>
-    <p class="history-foot">点标题打开；归档可隐藏，删除不可恢复。</p>
+    <p class="history-foot">点标题打开；归档可隐藏，删除不可恢复。会话约保留 7 天。</p>
   </section>
   <main><div class="thread" id="thread">
     <div class="empty" id="empty"><strong>问集群相关的问题</strong>例如「哪些节点空闲？」「为什么健康分低？」<br>助手会调用只读工具；写操作会先给出确认卡。</div>
@@ -2845,10 +2891,11 @@ function buildAssistantPanelHtml(webview) {
     }
     function inlineMd(text) {
       let s = esc(text);
+      s = s.replace(new RegExp('\`([^\`\\\\n]+)\`', 'g'), '<code>$1</code>');
       s = s.replace(/\\*\\*(.+?)\\*\\*/g, '<strong>$1</strong>');
       return s;
     }
-    function renderMd(text) {
+    function renderMdText(text) {
       const lines = String(text || '').replace(/\\r\\n/g, '\\n').split('\\n');
       const out = [];
       let i = 0;
@@ -2857,6 +2904,21 @@ function buildAssistantPanelHtml(webview) {
         const line = lines[i];
         const trimmed = line.trim();
         if (!trimmed) { i += 1; continue; }
+        const heading = trimmed.match(/^(#{1,6})\\s+(.*)$/);
+        if (heading) {
+          out.push('<div class="md-heading">' + inlineMd(heading[2]) + '</div>');
+          i += 1;
+          continue;
+        }
+        if (/^>\\s?/.test(trimmed)) {
+          const quoted = [];
+          while (i < lines.length && /^\\s*>\\s?/.test(lines[i])) {
+            quoted.push(lines[i].replace(/^\\s*>\\s?/, ''));
+            i += 1;
+          }
+          out.push('<blockquote>' + renderMdText(quoted.join('\\n')) + '</blockquote>');
+          continue;
+        }
         if (/\\|/.test(trimmed) && i + 1 < lines.length && isSep(lines[i + 1])) {
           const rows = [];
           while (i < lines.length && /\\|/.test(lines[i]) && lines[i].trim()) {
@@ -2882,16 +2944,50 @@ function buildAssistantPanelHtml(webview) {
           out.push('<ul>' + items.map((x) => '<li>' + inlineMd(x) + '</li>').join('') + '</ul>');
           continue;
         }
+        if (/^\\d+[.)]\\s+/.test(trimmed)) {
+          const items = [];
+          while (i < lines.length && /^\\s*\\d+[.)]\\s+/.test(lines[i])) {
+            items.push(lines[i].replace(/^\\s*\\d+[.)]\\s+/, ''));
+            i += 1;
+          }
+          out.push('<ol>' + items.map((x) => '<li>' + inlineMd(x) + '</li>').join('') + '</ol>');
+          continue;
+        }
         const para = [line];
         i += 1;
         while (i < lines.length && lines[i].trim() && !/^[-*+]\\s+/.test(lines[i].trim()) &&
+          !/^\\d+[.)]\\s+/.test(lines[i].trim()) && !/^(#{1,6})\\s+/.test(lines[i].trim()) &&
+          !/^\\s*>\\s?/.test(lines[i]) &&
           !(/\\|/.test(lines[i]) && i + 1 < lines.length && isSep(lines[i + 1]))) {
           para.push(lines[i]);
           i += 1;
         }
         out.push('<p>' + para.map(inlineMd).join('<br>') + '</p>');
       }
-      return out.join('') || ('<p>' + esc(text) + '</p>');
+      return out.join('');
+    }
+    function renderMd(text) {
+      const src = String(text || '').replace(/\\r\\n/g, '\\n');
+      const parts = src.split(new RegExp('\`\`\`([\\\\w.+#-]*)\\\\n?([\\\\s\\\\S]*?)\`\`\`'));
+      let html = '';
+      for (let i = 0; i < parts.length; i += 3) {
+        html += renderMdText(parts[i] || '');
+        if (i + 2 < parts.length) {
+          html += '<pre><code>' + esc(parts[i + 2] || '') + '</code></pre>';
+        }
+      }
+      return html || ('<p>' + esc(text) + '</p>');
+    }
+    function formatHistoryTime(value) {
+      const text = String(value || '').trim();
+      if (!text) return '';
+      const dt = new Date(text.endsWith('Z') ? text : text);
+      if (Number.isNaN(dt.getTime())) return text.slice(0, 16);
+      return dt.toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
+    }
+    function requestHistory() {
+      historyList.innerHTML = '<div class="history-foot">加载中…</div>';
+      vscode.postMessage({ type: 'history', includeArchived: document.getElementById('historyArchived').checked });
     }
     function setBubble(el, text, asMarkdown) {
       if (!el) return;
@@ -2988,11 +3084,9 @@ function buildAssistantPanelHtml(webview) {
     document.getElementById('historyBtn').addEventListener('click', () => {
       const open = !history.classList.contains('open');
       history.classList.toggle('open', open);
-      if (open) vscode.postMessage({ type: 'history', includeArchived: document.getElementById('historyArchived').checked });
+      if (open) requestHistory();
     });
-    document.getElementById('historyArchived').addEventListener('change', () => {
-      vscode.postMessage({ type: 'history', includeArchived: document.getElementById('historyArchived').checked });
-    });
+    document.getElementById('historyArchived').addEventListener('change', () => requestHistory());
     historyList.addEventListener('click', (ev) => {
       const openBtn = ev.target.closest('[data-open]');
       if (openBtn) {
@@ -3022,16 +3116,28 @@ function buildAssistantPanelHtml(webview) {
         if (msg.prompt) { input.value = msg.prompt; sendText(); }
         return;
       }
+      if (msg.type === 'refreshHistory') {
+        if (history.classList.contains('open')) requestHistory();
+        return;
+      }
       if (msg.type === 'historyList') {
+        if (msg.error) {
+          historyList.innerHTML = '<div class="history-foot">加载失败：' + esc(msg.error) + '</div>';
+          return;
+        }
         const items = msg.items || [];
         if (!items.length) {
-          historyList.innerHTML = '<div class="history-foot">还没有历史对话。</div>';
+          historyList.innerHTML = '<div class="history-foot">还没有历史对话。发几句后再来这里切换。</div>';
           return;
         }
         historyList.innerHTML = items.map((row) => {
           const id = esc(row.conversation_id || '');
           const title = esc(row.title || '未命名对话');
-          const meta = esc((row.updated_at || '').slice(0, 16) + (row.archived ? ' · 已归档' : ''));
+          const meta = esc(
+            formatHistoryTime(row.updated_at) +
+            (row.user_turns ? ' · ' + row.user_turns + ' 轮' : '') +
+            (row.archived ? ' · 已归档' : '')
+          );
           const active = row.conversation_id === currentId ? ' active' : '';
           const archived = row.archived ? ' archived' : '';
           return '<div class="history-item' + active + archived + '">' +
@@ -3052,12 +3158,16 @@ function buildAssistantPanelHtml(webview) {
         send.disabled = false;
         const messages = msg.messages || [];
         if (!messages.length) {
-          thread.innerHTML = '<div class="empty" id="empty"><strong>空对话</strong>直接提问即可。</div>';
+          thread.innerHTML = currentId
+            ? '<div class="empty" id="empty"><strong>空对话</strong>直接提问即可。</div>'
+            : '<div class="empty" id="empty"><strong>问集群相关的问题</strong>例如「哪些节点空闲？」「为什么健康分低？」<br>助手会调用只读工具；写操作会先给出确认卡。</div>';
           return;
         }
         for (const m of messages) {
           addMessage(m.role === 'user' ? 'user' : 'bot', m.content || '');
         }
+        for (const action of msg.actions || []) addAction(lastAssistant || thread, action);
+        thread.parentElement.scrollTop = thread.parentElement.scrollHeight;
         return;
       }
       if (msg.type === 'thinking') {
@@ -3094,7 +3204,10 @@ function buildAssistantPanelHtml(webview) {
           const meta = card.querySelector('.meta');
           if (meta) meta.textContent = msg.ok ? '已执行' : ('失败：' + (msg.error || '未知错误'));
         }
-        if (msg.reply) addMessage('bot', msg.reply);
+        if (msg.reply) {
+          const wrap = addMessage('bot', '');
+          setBubble(wrap.querySelector('.bubble'), msg.reply, true);
+        }
         return;
       }
       if (msg.type === 'error') {
@@ -3109,12 +3222,38 @@ function buildAssistantPanelHtml(webview) {
 </html>`;
 }
 
+async function pushAssistantThread(conversationId) {
+  if (!assistantPanel) return;
+  const id = String(conversationId || '').trim();
+  if (!id) {
+    assistantPanel.webview.postMessage({
+      type: 'loadThread',
+      conversationId: '',
+      messages: [],
+      actions: [],
+    });
+    return;
+  }
+  const data = await client.assistantSession(id);
+  assistantConversation = data.conversation_id || id;
+  assistantPanel.webview.postMessage({
+    type: 'loadThread',
+    conversationId: assistantConversation,
+    messages: data.messages || [],
+    actions: data.pending_actions || [],
+  });
+}
+
 function showAssistantPanel(prompt = '') {
   assistantInitialPrompt = prompt || '';
   if (assistantPanel) {
     assistantPanel.reveal(vscode.ViewColumn.Beside, false);
     if (assistantReady) {
-      assistantPanel.webview.postMessage({ type: 'init', prompt: assistantInitialPrompt });
+      assistantPanel.webview.postMessage({
+        type: 'init',
+        prompt: assistantInitialPrompt,
+        conversationId: assistantConversation,
+      });
       assistantInitialPrompt = '';
     }
     return;
@@ -3141,8 +3280,23 @@ function showAssistantPanel(prompt = '') {
       } catch (_) {
         model = t('状态未知');
       }
-      assistantPanel?.webview.postMessage({ type: 'init', model, prompt: assistantInitialPrompt });
+      assistantPanel?.webview.postMessage({
+        type: 'init',
+        model,
+        prompt: assistantInitialPrompt,
+        conversationId: assistantConversation,
+      });
       assistantInitialPrompt = '';
+      if (assistantConversation) {
+        try {
+          await pushAssistantThread(assistantConversation);
+        } catch (err) {
+          assistantPanel?.webview.postMessage({
+            type: 'error',
+            error: t('恢复会话失败：{0}', err.message || err),
+          });
+        }
+      }
       return;
     }
     if (msg.type === 'settings') {
@@ -3151,8 +3305,11 @@ function showAssistantPanel(prompt = '') {
     }
     if (msg.type === 'new') {
       assistantConversation = '';
-      if (assistantPanel) assistantPanel.webview.html = buildAssistantPanelHtml(assistantPanel.webview);
-      assistantReady = false;
+      try {
+        await pushAssistantThread('');
+      } catch (err) {
+        assistantPanel?.webview.postMessage({ type: 'error', error: err.message || String(err) });
+      }
       return;
     }
     if (msg.type === 'history') {
@@ -3175,13 +3332,7 @@ function showAssistantPanel(prompt = '') {
       const id = String(msg.id || '').trim();
       if (!id) return;
       try {
-        const data = await client.assistantSession(id);
-        assistantConversation = data.conversation_id || id;
-        assistantPanel?.webview.postMessage({
-          type: 'loadThread',
-          conversationId: assistantConversation,
-          messages: data.messages || [],
-        });
+        await pushAssistantThread(id);
       } catch (err) {
         assistantPanel?.webview.postMessage({ type: 'error', error: err.message || String(err) });
       }
@@ -3194,14 +3345,9 @@ function showAssistantPanel(prompt = '') {
         await client.assistantArchiveSession(id, !!msg.archived);
         if (msg.archived && assistantConversation === id) {
           assistantConversation = '';
-          if (assistantPanel) {
-            assistantPanel.webview.html = buildAssistantPanelHtml(assistantPanel.webview);
-            assistantReady = false;
-          }
-          return;
+          await pushAssistantThread('');
         }
-        const data = await client.assistantSessions({ includeArchived: true, limit: 50 });
-        assistantPanel?.webview.postMessage({ type: 'historyList', items: data.items || [] });
+        assistantPanel?.webview.postMessage({ type: 'refreshHistory' });
       } catch (err) {
         vscode.window.showErrorMessage(t('归档失败：{0}', err.message || err));
       }
@@ -3220,14 +3366,9 @@ function showAssistantPanel(prompt = '') {
         await client.assistantDeleteSession(id);
         if (assistantConversation === id) {
           assistantConversation = '';
-          if (assistantPanel) {
-            assistantPanel.webview.html = buildAssistantPanelHtml(assistantPanel.webview);
-            assistantReady = false;
-          }
-          return;
+          await pushAssistantThread('');
         }
-        const data = await client.assistantSessions({ includeArchived: true, limit: 50 });
-        assistantPanel?.webview.postMessage({ type: 'historyList', items: data.items || [] });
+        assistantPanel?.webview.postMessage({ type: 'refreshHistory' });
       } catch (err) {
         vscode.window.showErrorMessage(t('删除失败：{0}', err.message || err));
       }
@@ -3621,6 +3762,7 @@ function registerCommands(context) {
   cmd('computedeck.deployJob', async () => deployJob());
   cmd('computedeck.freeNode', async () => freeNode());
   cmd('computedeck.nodeMenu', async (node) => nodeMenu(node));
+  cmd('computedeck.nodeSummary', async (node) => nodeSummary(node));
   cmd('computedeck.jobMenu', async (job) => jobMenu(job));
   cmd('computedeck.nodeTerminal', async (node) => openNodeTerminal(node));
   cmd('computedeck.nodePreset', async (node) => runPreset(node));
@@ -3629,7 +3771,10 @@ function registerCommands(context) {
   cmd('computedeck.nodeOpenDashboard', async (node) => {
     const target = nodeFromArg(node) || (await pickNode());
     if (!target) return;
-    await openControlUi('/#/cluster', t('ComputeDeck · 节点'));
+    await openControlUi(
+      `/#/cluster/${encodeURIComponent(target.name)}`,
+      t('ComputeDeck · 节点')
+    );
   });
   cmd('computedeck.nodeCopyName', async (node) => {
     const target = nodeFromArg(node) || (await pickNode());

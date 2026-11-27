@@ -26,6 +26,7 @@
   "computedeck.command.deployJob": "部署任务",
   "computedeck.command.freeNode": "腾空节点",
   "computedeck.command.nodeMenu": "节点操作",
+  "computedeck.command.nodeSummary": "节点概况",
   "computedeck.command.jobMenu": "任务操作",
   "computedeck.command.nodeTerminal": "打开节点终端",
   "computedeck.command.nodePreset": "运行只读诊断",

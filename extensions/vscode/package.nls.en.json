@@ -26,6 +26,7 @@
   "computedeck.command.deployJob": "Deploy Task",
   "computedeck.command.freeNode": "Free Node",
   "computedeck.command.nodeMenu": "Node Actions",
+  "computedeck.command.nodeSummary": "Node Summary",
   "computedeck.command.jobMenu": "Task Actions",
   "computedeck.command.nodeTerminal": "Open Node Terminal",
   "computedeck.command.nodePreset": "Run Read-only Diagnostics",

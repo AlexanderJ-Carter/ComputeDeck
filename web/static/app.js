@@ -2334,6 +2334,7 @@ function renderNodes(nodes) {
   root.querySelectorAll("[data-select]").forEach((el) => {
     el.addEventListener("click", () => selectNode(el.dataset.select));
   });
+  if (pendingClusterFocus) applyClusterFocus(pendingClusterFocus);
   renderDrawer();
 }
 
@@ -2472,6 +2473,21 @@ function renderDrawer({ open = false } = {}) {
   if (open || dlg?.open) openNodeDrawer();
 }
 
+let pendingClusterFocus = null;
+
+function applyClusterFocus(name) {
+  const nodeName = String(name || "").trim();
+  if (!nodeName) return;
+  const nodes = state.overview?.nodes || [];
+  if (!nodes.some((n) => n.name === nodeName)) {
+    pendingClusterFocus = nodeName;
+    return;
+  }
+  pendingClusterFocus = null;
+  selectNode(nodeName, { stay: true });
+  openNodeDrawer();
+}
+
 function selectNode(name, { stay = false } = {}) {
   state.selectedNode = name;
   for (const id of ["exec-target", "py-target", "job-target", "deploy-node", "term-node"]) {
@@ -2486,7 +2502,9 @@ function selectNode(name, { stay = false } = {}) {
   if (state.overview) renderNodes(state.overview.nodes);
   renderDrawer({ open: !stay });
   log(`已选中 ${name}`);
-  if (!stay) setView("cluster");
+  if (!stay) setView("cluster", { updateHash: false });
+  const hash = `#/cluster/${encodeURIComponent(name)}`;
+  if (location.hash !== hash) history.replaceState(null, "", hash);
 }
 
 function bindRemoveButtons(root) {
@@ -5701,6 +5719,7 @@ async function boot() {
     const route = currentRoute();
     setView(route.view, { updateHash: false });
     if (route.view === "config" && route.tab) setConfigTab(route.tab);
+    if (route.view === "cluster" && route.tab) applyClusterFocus(route.tab);
   });
   // Block double-submits on action buttons without locking navigation.
   document.addEventListener(
@@ -6396,6 +6415,7 @@ async function boot() {
   const route = currentRoute();
   setView(route.view, { updateHash: false });
   if (route.view === "config" && route.tab) setConfigTab(route.tab);
+  if (route.view === "cluster" && route.tab) pendingClusterFocus = route.tab;
 
   setBusy(true);
   try {
@@ -6406,6 +6426,7 @@ async function boot() {
     // 未打开面板也同步 pending，刷新后 FAB 红点仍能提示待确认操作。
     restoreAssistantConversation({ render: false }).catch(() => { });
     refreshRemoteStatus().catch(() => { });
+    if (pendingClusterFocus) applyClusterFocus(pendingClusterFocus);
   } catch (err) {
     log(String(err.message || err));
     writeConsoleText(`初始化失败：${err.message || err}`, {
