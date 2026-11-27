@@ -423,8 +423,9 @@ function safeHref(url) {
 function renderInlineMarkdown(text) {
   let s = escapeHtml(text);
   s = s.replace(/`([^`\n]+)`/g, (_m, code) => `<code>${code}</code>`);
-  s = s.replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>");
-  s = s.replace(/(^|[^*])\*([^*\n]+)\*(?!\*)/g, "$1<em>$2</em>");
+  // Non-greedy so nested punctuation like **offline** / **4 在线 / 2 离线** still works.
+  s = s.replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
+  s = s.replace(/(^|[^*])\*(.+?)\*(?!\*)/g, "$1<em>$2</em>");
   s = s.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_m, label, url) => {
     const href = safeHref(url);
     return `<a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer">${label}</a>`;
@@ -462,7 +463,9 @@ function renderMarkdownText(text) {
   const lines = String(text || "").replace(/\r\n/g, "\n").split("\n");
   const out = [];
   let i = 0;
-  const isTableSep = (line) => /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)+\|?\s*$/.test(line);
+  // Accept ASCII -, en/em dashes, and spaced separators from various models.
+  const isTableSep = (line) =>
+    /^\s*\|?[\t ]*:?[-–—:]{2,}[\t ]*(\|[\t ]*:?[-–—:]{2,}[\t ]*)+\|?[\t ]*$/.test(line);
   while (i < lines.length) {
     const line = lines[i];
     const trimmed = line.trim();
@@ -8364,14 +8367,36 @@ async function sendAssistant(text) {
   let streamed = "";
   let donePayload = null;
 
+  let streamClosed = false;
+  let mdTimer = 0;
+  const paintStreamMarkdown = (final = false) => {
+    if (!bubbleBody || !streamed) return;
+    if (mdTimer) {
+      clearTimeout(mdTimer);
+      mdTimer = 0;
+    }
+    const run = () => {
+      if (generation !== assistantState.generation || !bubbleBody.isConnected) return;
+      setMarkdown(bubbleBody, streamed);
+      scrollAssistantThread();
+    };
+    if (final) run();
+    else mdTimer = window.setTimeout(run, 80);
+  };
+
   const finish = (data) => {
     if (generation !== assistantState.generation) return;
+    streamClosed = true;
+    if (mdTimer) {
+      clearTimeout(mdTimer);
+      mdTimer = 0;
+    }
     if (data?.conversation_id) setAssistantConversation(data.conversation_id);
-    const reply = data?.reply || data?.error || "（无回复）";
+    const reply = String(data?.reply || data?.error || streamed || "（无回复）");
     if (bubble && bubble.isConnected) {
       bubble.classList.remove("streaming");
+      bubble.classList.add("markdown");
       if (bubbleBody) {
-        bubbleBody.innerHTML = "";
         if (reply) setMarkdown(bubbleBody, reply);
         else bubbleBody.remove();
       }
@@ -8394,18 +8419,14 @@ async function sendAssistant(text) {
 
   try {
     await postAssistantStream(payload, (event, data) => {
-      if (generation !== assistantState.generation) return;
+      if (generation !== assistantState.generation || streamClosed) return;
       if (event === "meta") {
         if (data.conversation_id) setAssistantConversation(data.conversation_id);
       } else if (event === "delta") {
         const piece = String(data.text || "");
         if (!piece) return;
         streamed += piece;
-        if (bubbleBody) {
-          if (streamed === piece) bubbleBody.textContent = "";
-          bubbleBody.textContent = streamed;
-          scrollAssistantThread();
-        }
+        paintStreamMarkdown(false);
       } else if (event === "tool") {
         const label = data.label || data.tool || "工具";
         const state = data.status === "deferred" ? "pending" : data.status === "error" ? "failed" : "done";
@@ -8418,8 +8439,10 @@ async function sendAssistant(text) {
           syncAssistantPending(merged);
         }
       } else if (event === "done") {
+        streamClosed = true;
         donePayload = data;
       } else if (event === "error") {
+        streamClosed = true;
         donePayload = { ...data, ok: false, reply: data.reply || data.error || "上游错误" };
       }
     }, { controller: streamController });

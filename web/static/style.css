@@ -3152,13 +3152,14 @@ summary:focus-visible,
   border-radius: 12px;
   font-size: 13px;
   line-height: 1.5;
-  white-space: pre-wrap;
+  white-space: normal;
   word-break: break-word;
 }
 
 .assistant-msg.user {
   align-self: flex-end;
   background: color-mix(in srgb, var(--accent) 18%, var(--panel-2));
+  white-space: pre-wrap;
 }
 
 .assistant-msg.bot {
@@ -4387,7 +4388,8 @@ summary:focus-visible,
   padding: 4px 8px;
   text-align: left;
   vertical-align: top;
-  white-space: nowrap;
+  white-space: normal;
+  word-break: break-word;
 }
 
 .md-table-wrap th {
@@ -6367,13 +6369,14 @@ a[aria-disabled="true"]:hover {
   gap: 8px;
   font-size: 13px;
   line-height: 1.56;
-  white-space: pre-wrap;
+  white-space: normal;
 }
 
 .assistant-msg.bot,
 .assistant-msg.bot.markdown {
   background: none;
   border: 0;
+  white-space: normal;
 }
 
 .assistant-msg.user {
@@ -6387,12 +6390,17 @@ a[aria-disabled="true"]:hover {
   border-radius: 13px 13px 4px 13px;
   background: color-mix(in srgb, var(--accent) 15%, var(--panel-2));
   border: 1px solid color-mix(in srgb, var(--accent) 20%, var(--line));
+  white-space: pre-wrap;
 }
 
-.assistant-msg.bot .assistant-msg-body {
+.assistant-msg.bot .assistant-msg-body,
+.assistant-msg.bot .assistant-body,
+.assistant-msg.bot .assistant-body.markdown {
   max-width: calc(100% - 29px);
   padding-top: 2px;
   min-width: 0;
+  white-space: normal;
+  word-break: break-word;
 }
 
 .assistant-msg-avatar {
