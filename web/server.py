@@ -2707,6 +2707,24 @@ class Handler(BaseHTTPRequestHandler):
             self._json(200, policy_payload())
             return
 
+        if path == "/api/assistant/sessions":
+            qs = parse_qs(parsed.query)
+            include_archived = str((qs.get("include_archived") or ["0"])[0]).lower() in {
+                "1",
+                "true",
+                "yes",
+            }
+            try:
+                limit = int((qs.get("limit") or ["50"])[0])
+            except ValueError:
+                limit = 50
+            items = assistant_session.list_sessions(
+                include_archived=include_archived,
+                limit=limit,
+            )
+            self._json(200, {"ok": True, "items": items, "count": len(items)})
+            return
+
         if path == "/api/assistant/session":
             qs = parse_qs(parsed.query)
             cid = assistant_session.valid_id((qs.get("conversation_id") or [""])[0])
@@ -2742,6 +2760,8 @@ class Handler(BaseHTTPRequestHandler):
                     "ok": True,
                     "conversation_id": cid,
                     "exists": bool(raw or pending),
+                    "title": assistant_session.title_from_doc(session),
+                    "archived": bool(session.get("archived")),
                     "messages": messages[-80:],
                     "pending_actions": pending,
                 },
@@ -3295,6 +3315,33 @@ class Handler(BaseHTTPRequestHandler):
                     "auth": auth_status_payload(cfg=load_auth_config()),
                 },
             )
+            return
+
+        if path == "/api/assistant/session/archive":
+            cid = assistant_session.valid_id(body.get("conversation_id"))
+            if not cid:
+                self._json(400, {"ok": False, "error": "conversation_id 不合法"})
+                return
+            archived = bool(body.get("archived", True))
+            try:
+                doc = assistant_session.set_archived(cid, archived=archived)
+            except ValueError as exc:
+                self._json(400, {"ok": False, "error": str(exc)})
+                return
+            self._json(200, {"ok": True, **assistant_session.summarize(doc)})
+            return
+
+        if path == "/api/assistant/session/delete":
+            cid = assistant_session.valid_id(body.get("conversation_id"))
+            if not cid:
+                self._json(400, {"ok": False, "error": "conversation_id 不合法"})
+                return
+            try:
+                removed = assistant_session.delete(cid)
+            except ValueError as exc:
+                self._json(400, {"ok": False, "error": str(exc)})
+                return
+            self._json(200, {"ok": True, "deleted": removed, "conversation_id": cid})
             return
 
         if path == "/api/assistant/config":

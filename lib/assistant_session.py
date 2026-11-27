@@ -68,10 +68,95 @@ def _empty(conversation_id: str) -> dict[str, Any]:
         "conversation_id": conversation_id,
         "created_at": now,
         "updated_at": now,
+        "archived": False,
+        "archived_at": None,
+        "title": "",
         "messages": [],
         "pending": {},
         "last_tool_result": None,
     }
+
+
+def title_from_doc(doc: dict[str, Any], *, limit: int = 40) -> str:
+    """从首条用户消息或已存 title 生成会话标题。"""
+    stored = str((doc or {}).get("title") or "").strip()
+    if stored:
+        return stored[:limit]
+    for row in doc.get("messages") or []:
+        if not isinstance(row, dict):
+            continue
+        if str(row.get("role") or "") != "user":
+            continue
+        text = " ".join(str(row.get("content") or "").split())
+        if not text:
+            continue
+        return text if len(text) <= limit else text[: limit - 1] + "…"
+    return "空对话"
+
+
+def summarize(doc: dict[str, Any]) -> dict[str, Any]:
+    """列表用摘要，不含完整消息。"""
+    messages = doc.get("messages") if isinstance(doc.get("messages"), list) else []
+    user_count = sum(1 for m in messages if isinstance(m, dict) and m.get("role") == "user")
+    return {
+        "conversation_id": doc.get("conversation_id"),
+        "title": title_from_doc(doc),
+        "created_at": doc.get("created_at"),
+        "updated_at": doc.get("updated_at"),
+        "archived": bool(doc.get("archived")),
+        "archived_at": doc.get("archived_at"),
+        "message_count": len(messages),
+        "user_turns": user_count,
+    }
+
+
+def list_sessions(*, include_archived: bool = False, limit: int = 50) -> list[dict[str, Any]]:
+    """按更新时间倒序列出会话摘要。"""
+    prune()
+    if not SESSION_DIR.is_dir():
+        return []
+    rows: list[dict[str, Any]] = []
+    for path in SESSION_DIR.glob("*.json"):
+        try:
+            data = read_json(path, None)
+        except OSError:
+            continue
+        if not isinstance(data, dict):
+            continue
+        cid = valid_id(data.get("conversation_id") or path.stem)
+        if not cid:
+            continue
+        data["conversation_id"] = cid
+        if bool(data.get("archived")) and not include_archived:
+            continue
+        rows.append(summarize(data))
+    rows.sort(key=lambda r: str(r.get("updated_at") or ""), reverse=True)
+    return rows[: max(1, min(int(limit or 50), 200))]
+
+
+def set_archived(conversation_id: str, archived: bool = True) -> dict[str, Any]:
+    """归档或取消归档。"""
+
+    def mutator(doc: dict[str, Any]) -> dict[str, Any]:
+        doc["archived"] = bool(archived)
+        doc["archived_at"] = _now() if archived else None
+        if not doc.get("title"):
+            doc["title"] = title_from_doc(doc)
+        return doc
+
+    return update(conversation_id, mutator)
+
+
+def delete(conversation_id: str) -> bool:
+    """删除会话文件；不存在返回 False。"""
+    cid = valid_id(conversation_id)
+    if not cid:
+        raise ValueError("conversation_id 不合法")
+    path = _path(cid)
+    if not path.is_file():
+        return False
+    path.unlink()
+    return True
 
 
 def load(conversation_id: str) -> dict[str, Any]:
@@ -99,9 +184,12 @@ def _prepare_doc(doc: dict[str, Any]) -> dict[str, Any]:
     prepared = dict(doc)
     prepared["conversation_id"] = cid
     prepared["updated_at"] = _now()
+    prepared["archived"] = bool(prepared.get("archived"))
     messages = prepared.get("messages")
     if isinstance(messages, list) and len(messages) > _MAX_MESSAGES:
         prepared["messages"] = messages[-_MAX_MESSAGES:]
+    if not str(prepared.get("title") or "").strip():
+        prepared["title"] = title_from_doc(prepared)
     prepared.setdefault("pending", {})
     return prepared
 

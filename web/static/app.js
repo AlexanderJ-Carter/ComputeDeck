@@ -7022,7 +7022,144 @@ function newAssistantConversation() {
   const thread = $("assistant-thread");
   if (thread) thread.innerHTML = "";
   syncAssistantPending([]);
+  setAssistantHistoryOpen(false);
   appendAssistantMsg("bot", "新对话已开始。你可以让我巡检、部署、腾空节点或检查入口。");
+}
+
+function setAssistantHistoryOpen(open) {
+  const panel = $("assistant-history");
+  const btn = $("assistant-history-btn");
+  if (panel) panel.hidden = !open;
+  if (btn) btn.setAttribute("aria-expanded", open ? "true" : "false");
+  if (open) loadAssistantHistory();
+}
+
+function formatAssistantHistoryTime(value) {
+  const text = String(value || "").trim();
+  if (!text) return "";
+  try {
+    const dt = new Date(text.endsWith("Z") ? text : text);
+    if (Number.isNaN(dt.getTime())) return text.slice(0, 16);
+    return dt.toLocaleString("zh-CN", {
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  } catch (_) {
+    return text.slice(0, 16);
+  }
+}
+
+async function loadAssistantHistory() {
+  const list = $("assistant-history-list");
+  if (!list) return;
+  const includeArchived = Boolean($("assistant-history-archived")?.checked);
+  list.innerHTML = `<div class="meta">加载中…</div>`;
+  try {
+    const data = await api(
+      `/api/assistant/sessions?include_archived=${includeArchived ? "1" : "0"}&limit=50`,
+      { timeoutMs: 15000 }
+    );
+    const items = Array.isArray(data?.items) ? data.items : [];
+    if (!items.length) {
+      list.innerHTML = `<div class="meta">还没有历史对话。发几句后再来这里切换。</div>`;
+      return;
+    }
+    const current = assistantState.conversationId || "";
+    list.innerHTML = items
+      .map((row) => {
+        const id = escapeHtml(row.conversation_id || "");
+        const title = escapeHtml(row.title || "未命名对话");
+        const meta = escapeHtml(
+          `${formatAssistantHistoryTime(row.updated_at)}${row.user_turns ? ` · ${row.user_turns} 轮` : ""}${
+            row.archived ? " · 已归档" : ""
+          }`
+        );
+        const active = row.conversation_id === current ? " is-active" : "";
+        const archived = row.archived ? " is-archived" : "";
+        return `<div class="assistant-history-item${active}${archived}" role="listitem" data-id="${id}">
+          <button type="button" class="assistant-history-open" data-open-id="${id}" title="打开">
+            <strong>${title}</strong>
+            <span class="meta">${meta}</span>
+          </button>
+          <div class="assistant-history-actions">
+            <button type="button" class="ghost tiny" data-archive-id="${id}" data-archived="${row.archived ? "1" : "0"}">${
+              row.archived ? "取消归档" : "归档"
+            }</button>
+            <button type="button" class="ghost tiny danger-text" data-delete-id="${id}">删除</button>
+          </div>
+        </div>`;
+      })
+      .join("");
+  } catch (err) {
+    list.innerHTML = `<div class="meta">加载失败：${escapeHtml(err.message || err)}</div>`;
+  }
+}
+
+async function openAssistantHistoryItem(conversationId) {
+  const cid = String(conversationId || "").trim();
+  if (!cid) return;
+  assistantState.streamController?.abort();
+  bumpAssistantGeneration();
+  setAssistantConversation(cid);
+  assistantState.threadRendered = false;
+  assistantState.pendingSynced = false;
+  setAssistantHistoryOpen(false);
+  setAssistantSettingsOpen(false);
+  try {
+    await restoreAssistantConversation({ render: true });
+    if (!(assistantState.messages || []).length) {
+      appendAssistantMsg("bot", "这是空对话，直接提问即可。");
+    }
+  } catch (err) {
+    appendAssistantMsg("bot", `打开失败：${err.message || err}`);
+  }
+}
+
+async function archiveAssistantHistoryItem(conversationId, archived) {
+  const cid = String(conversationId || "").trim();
+  if (!cid) return;
+  try {
+    await api("/api/assistant/session/archive", {
+      method: "POST",
+      body: JSON.stringify({ conversation_id: cid, archived: !!archived }),
+      timeoutMs: 15000,
+    });
+    if (archived && assistantState.conversationId === cid) {
+      newAssistantConversation();
+    }
+    await loadAssistantHistory();
+    toastOk(archived ? "已归档" : "已取消归档");
+  } catch (err) {
+    toastBad(err.message || err);
+  }
+}
+
+async function deleteAssistantHistoryItem(conversationId) {
+  const cid = String(conversationId || "").trim();
+  if (!cid) return;
+  const ok = await confirmDialog({
+    title: "删除对话",
+    message: "删除后无法恢复。确定删除这条历史对话？",
+    confirmText: "删除",
+    tone: "danger",
+  });
+  if (!ok) return;
+  try {
+    await api("/api/assistant/session/delete", {
+      method: "POST",
+      body: JSON.stringify({ conversation_id: cid }),
+      timeoutMs: 15000,
+    });
+    if (assistantState.conversationId === cid) {
+      newAssistantConversation();
+    }
+    await loadAssistantHistory();
+    toastOk("已删除");
+  } catch (err) {
+    toastBad(err.message || err);
+  }
 }
 
 async function setAssistantOpen(open) {
@@ -7058,6 +7195,7 @@ function setAssistantSettingsOpen(open) {
   if (chat) chat.hidden = !!open;
   if (btn) btn.textContent = open ? "对话" : "设置";
   if (open) {
+    setAssistantHistoryOpen(false);
     fillAssistantSettingsForm(assistantState.status);
     $("assistant-base-url")?.focus();
   } else {
@@ -8551,6 +8689,31 @@ function bindAssistant() {
   }
   if (closeBtn) closeBtn.addEventListener("click", () => setAssistantOpen(false));
   if (newConvBtn) newConvBtn.addEventListener("click", newAssistantConversation);
+  const historyBtn = $("assistant-history-btn");
+  if (historyBtn) {
+    historyBtn.addEventListener("click", () => {
+      const panel = $("assistant-history");
+      setAssistantHistoryOpen(Boolean(panel?.hidden));
+    });
+  }
+  $("assistant-history-archived")?.addEventListener("change", () => loadAssistantHistory());
+  $("assistant-history-list")?.addEventListener("click", (ev) => {
+    const openBtn = ev.target.closest("[data-open-id]");
+    if (openBtn) {
+      openAssistantHistoryItem(openBtn.getAttribute("data-open-id"));
+      return;
+    }
+    const archiveBtn = ev.target.closest("[data-archive-id]");
+    if (archiveBtn) {
+      const archived = archiveBtn.getAttribute("data-archived") === "1";
+      archiveAssistantHistoryItem(archiveBtn.getAttribute("data-archive-id"), !archived);
+      return;
+    }
+    const deleteBtn = ev.target.closest("[data-delete-id]");
+    if (deleteBtn) {
+      deleteAssistantHistoryItem(deleteBtn.getAttribute("data-delete-id"));
+    }
+  });
   $("assistant-stop")?.addEventListener("click", () => assistantState.streamController?.abort());
   document.addEventListener("keydown", (ev) => {
     if (ev.key !== "Escape") return;
@@ -8571,6 +8734,11 @@ function bindAssistant() {
     }
     if (assistantState.settingsOpen) {
       setAssistantSettingsOpen(false);
+      return;
+    }
+    const history = $("assistant-history");
+    if (history && !history.hidden) {
+      setAssistantHistoryOpen(false);
       return;
     }
     setAssistantOpen(false);

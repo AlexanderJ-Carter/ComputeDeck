@@ -31,6 +31,8 @@
   "computedeck.command.nodePreset": "Run Read-only Diagnostics",
   "computedeck.command.nodeFree": "Free Node",
   "computedeck.command.nodeCordon": "Cordon / Uncordon Node",
+  "computedeck.command.nodeOpenDashboard": "View Node on Dashboard",
+  "computedeck.command.nodeCopyName": "Copy Node Name",
   "computedeck.command.jobStart": "Start Task",
   "computedeck.command.jobStop": "Stop Task",
   "computedeck.command.jobRestart": "Restart Task",

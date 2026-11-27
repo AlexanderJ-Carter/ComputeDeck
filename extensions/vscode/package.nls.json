@@ -31,6 +31,8 @@
   "computedeck.command.nodePreset": "运行只读诊断",
   "computedeck.command.nodeFree": "腾空节点",
   "computedeck.command.nodeCordon": "隔离 / 恢复节点",
+  "computedeck.command.nodeOpenDashboard": "在大屏里看这台节点",
+  "computedeck.command.nodeCopyName": "复制节点名",
   "computedeck.command.jobStart": "启动任务",
   "computedeck.command.jobStop": "停止任务",
   "computedeck.command.jobRestart": "重启任务",

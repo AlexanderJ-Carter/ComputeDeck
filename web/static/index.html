@@ -5,10 +5,10 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>ComputeDeck</title>
-  <link rel="icon" href="static/logo.svg?v=__UI_VERSION__.dash40" type="image/svg+xml" />
+  <link rel="icon" href="static/logo.svg?v=__UI_VERSION__.dash42" type="image/svg+xml" />
   <link rel="stylesheet" href="static/vendor/xterm/xterm-6.1.0.css" />
-  <link rel="stylesheet" href="static/tokens.css?v=__UI_VERSION__.dash40" />
-  <link rel="stylesheet" href="static/style.css?v=__UI_VERSION__.dash40" />
+  <link rel="stylesheet" href="static/tokens.css?v=__UI_VERSION__.dash42" />
+  <link rel="stylesheet" href="static/style.css?v=__UI_VERSION__.dash42" />
   <script src="static/theme-boot.js?v=__UI_VERSION__"></script>
 </head>
 
@@ -16,7 +16,7 @@
   <div class="layout">
     <aside class="rail">
       <div class="rail-brand">
-        <img class="logo" src="static/logo.svg?v=__UI_VERSION__.dash40" width="42" height="42" alt="ComputeDeck" />
+        <img class="logo" src="static/logo.svg?v=__UI_VERSION__.dash42" width="42" height="42" alt="ComputeDeck" />
         <div>
           <div class="logo-title">ComputeDeck</div>
           <div class="logo-sub" id="ui-version">v__UI_VERSION__</div>
@@ -1544,12 +1544,24 @@ gpu-control ui --background</pre>
         </div>
       </div>
       <div class="assistant-h-actions">
-        <button type="button" id="assistant-new" class="ghost tiny" data-keep-enabled="1" title="清空当前对话">新对话</button>
+        <button type="button" id="assistant-history-btn" class="ghost tiny" data-keep-enabled="1" title="历史对话">历史</button>
+        <button type="button" id="assistant-new" class="ghost tiny" data-keep-enabled="1" title="开始新对话">新对话</button>
         <button type="button" id="assistant-settings-btn" class="ghost tiny" data-keep-enabled="1"
           title="上游 / 模型设置">设置</button>
         <button type="button" id="assistant-close" class="ghost tiny" data-keep-enabled="1" title="关闭（Esc）">关闭</button>
       </div>
     </header>
+    <div id="assistant-history" class="assistant-history" hidden>
+      <div class="assistant-history-h">
+        <strong>历史对话</strong>
+        <label class="assistant-history-toggle">
+          <input type="checkbox" id="assistant-history-archived" data-keep-enabled="1" />
+          <span>含归档</span>
+        </label>
+      </div>
+      <div id="assistant-history-list" class="assistant-history-list" role="list"></div>
+      <p class="meta assistant-history-foot">点标题打开；归档先藏起来，删除不可恢复。会话约保留 7 天。</p>
+    </div>
     <div id="assistant-settings" class="assistant-settings" hidden>
       <label class="assistant-field">
         <span>上游预设</span>
@@ -1670,7 +1682,7 @@ gpu-control ui --background</pre>
   </div>
   <script src="static/vendor/xterm/xterm-6.1.0.min.js"></script>
   <script src="static/xterm-fit.js?v=__UI_VERSION__"></script>
-  <script src="static/app.js?v=__UI_VERSION__.dash40"></script>
+  <script src="static/app.js?v=__UI_VERSION__.dash42"></script>
 </body>
 
 </html>

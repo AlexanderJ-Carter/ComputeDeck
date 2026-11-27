@@ -629,6 +629,24 @@ def http_endpoints() -> list[dict[str, Any]]:
             "group": "meta",
         },
         {
+            "method": "GET",
+            "path": "/api/assistant/sessions",
+            "summary": "助手历史会话列表（?include_archived=0&limit=50）",
+            "group": "meta",
+        },
+        {
+            "method": "POST",
+            "path": "/api/assistant/session/archive",
+            "summary": "归档或取消归档助手会话",
+            "group": "ops",
+        },
+        {
+            "method": "POST",
+            "path": "/api/assistant/session/delete",
+            "summary": "删除助手会话",
+            "group": "ops",
+        },
+        {
             "method": "POST",
             "path": "/api/assistant/execute",
             "summary": "确认并执行助手动作；结果回喂模型",

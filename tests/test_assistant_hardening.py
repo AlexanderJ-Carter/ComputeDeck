@@ -247,5 +247,31 @@ class StreamPendingPreservedTests(unittest.TestCase):
         self.assertTrue(state.get("history"))
 
 
+class SessionListArchiveDeleteTests(unittest.TestCase):
+    def test_list_archive_and_delete(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            with patch.object(assistant_session, "SESSION_DIR", Path(td)):
+                a = assistant_session.new_id()
+                b = assistant_session.new_id()
+                doc_a = assistant_session.load(a)
+                doc_a["messages"] = [{"role": "user", "content": "查一下节点状态"}]
+                assistant_session.save(doc_a)
+                doc_b = assistant_session.load(b)
+                doc_b["messages"] = [{"role": "user", "content": "看看 GPU"}]
+                assistant_session.save(doc_b)
+
+                items = assistant_session.list_sessions()
+                self.assertEqual(len(items), 2)
+                self.assertTrue(items[0]["title"])
+
+                assistant_session.set_archived(a, True)
+                self.assertEqual(len(assistant_session.list_sessions()), 1)
+                self.assertEqual(len(assistant_session.list_sessions(include_archived=True)), 2)
+
+                self.assertTrue(assistant_session.delete(a))
+                self.assertEqual(len(assistant_session.list_sessions(include_archived=True)), 1)
+                self.assertFalse(assistant_session.delete(a))
+
+
 if __name__ == "__main__":
     unittest.main()
