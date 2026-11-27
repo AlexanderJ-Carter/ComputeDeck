@@ -571,7 +571,7 @@ class ClusterProvider {
         iconPath: nodeIcon(node),
         contextValue: `node-${node.state || 'unknown'}`,
         tooltip,
-        command: { command: 'computedeck.nodeSummary', title: t('节点概况'), arguments: [node] },
+        command: { command: 'computedeck.nodeMenu', title: t('节点操作'), arguments: [node] },
       });
     });
     sections.push(
@@ -688,9 +688,9 @@ class ClusterProvider {
         vscode.TreeItemCollapsibleState.None,
         {
           description: assistantPanel
-            ? t('已打开 · {0}', assistant.model || (assistant.ready ? 'llm' : t('未就绪')))
+            ? t('已打开 · {0}', assistant.model || (assistant.ready ? t('已配置') : t('未就绪')))
             : assistant.ready
-              ? t('可用 · {0}', assistant.model || 'llm')
+              ? t('可用 · {0}', assistant.model || t('已配置'))
               : assistant.enabled
                 ? t('已启用，待配置 API')
                 : t('未启用 · 点此配置'),
@@ -745,7 +745,7 @@ function updateStatusBar(data, error) {
       t('在线 {0}/{1}，离线 {2}，空闲 GPU {3}/{4}', online, total, offline, free, gpuTotal),
       unread > 0 ? t('未读公告：{0}', unread) : t('公告：无未读'),
       assistantReady
-        ? t('小助手：可用 · {0}', data.assistant?.model || 'llm')
+        ? t('小助手：可用 · {0}', data.assistant?.model || t('已配置'))
         : t('小助手：未就绪（可配置 API）'),
       '',
       t('点击打开工作台'),
@@ -944,7 +944,7 @@ function buildAccessHubHtml(webview, state) {
       <h2>常用操作</h2>
       <ol>
         <li>点左侧的 ComputeDeck，或打开工作台，查看节点和任务。</li>
-        <li>需要图表和助手时，点「打开完整看板」，会在编辑器里打开网页。</li>
+        <li>日常问答用侧栏「打开小助手」；需要图表或长对话时，点「打开网页看板」。</li>
         <li>看板打不开时，点「用浏览器打开」。左侧还能刷新集群，说明主控本身是好的。</li>
       </ol>
     </section>
@@ -969,7 +969,7 @@ function buildAccessHubHtml(webview, state) {
 
     <section class="card">
       <h2>小助手和 AI 工具</h2>
-      <p>网页小助手在看板里聊天，能查看集群状态并给出建议。使用前要先配置模型地址和密钥。</p>
+      <p>插件内小助手可快速问集群状态；网页看板里还有图表和更长的对话。使用前要先配置模型地址和密钥。</p>
       <p>注册「给 AI 用的工具」后，编辑器里的 Copilot 等可以直接调用集群命令。</p>
       <p class="muted">当前：${state.assistantReady ? `小助手可用（${state.assistantModel || '已配置'}）` : '小助手还没配置 API，可以点下面的按钮设置。'}</p>
       <div class="actions" id="aiActions" style="margin-top:12px"></div>
@@ -989,13 +989,14 @@ function buildAccessHubHtml(webview, state) {
       b.addEventListener('click', () => vscode.postMessage({ command }));
       (parent || document.getElementById('topActions')).append(b);
     }
-    btn('打开看板', 'openWorkbench', true);
+    btn('打开工作台', 'openWorkbench', true);
+    btn('打开网页看板', 'openDashboard');
     btn('五分钟上手', 'openWalkthrough');
     const auth = document.getElementById('authActions');
     btn('刷新', 'refresh', false, auth);
     btn('使用本机密钥', 'useLocalCredentials', false, auth);
     btn('密码登录', 'login', false, auth);
-    btn('用浏览器打开完整看板', 'openExternal', false, auth);
+    btn('用浏览器打开网页看板', 'openExternal', false, auth);
     btn('复制看板地址', 'copyUrl', false, auth);
     const ai = document.getElementById('aiActions');
     ${state.assistantReady
@@ -1081,6 +1082,10 @@ function showAccessHub(opts = {}) {
       showWorkbench();
       return;
     }
+    if (msg.command === 'openDashboard') {
+      await vscode.commands.executeCommand('computedeck.openDashboard');
+      return;
+    }
     if (msg.command === 'openWalkthrough') {
       await openGettingStarted();
       return;
@@ -1152,7 +1157,7 @@ const GUIDE_STEPS = [
     file: '02-cluster.md',
     actions: [
       { label: '打开工作台', command: 'computedeck.openWorkbench' },
-      { label: '打开完整看板', command: 'computedeck.openDashboard' },
+      { label: '打开网页看板', command: 'computedeck.openDashboard' },
       { label: '怎么用', command: 'computedeck.openAccess' },
     ],
   },
@@ -2044,7 +2049,7 @@ function buildWorkbenchHtml(webview) {
       <div class="section-h"><h2>小助手与 AI</h2><span class="more" id="aiMore"></span></div>
       <div class="grid-2">
         <div class="panel">
-          <h3>网页小助手</h3>
+          <h3>小助手</h3>
           <div class="status-rows" id="assistantBlock"></div>
           <div class="btn-row" id="assistantActions"></div>
           <p class="foot" id="assistantHint"></p>
@@ -2053,7 +2058,7 @@ function buildWorkbenchHtml(webview) {
           <h3>给编辑器 AI 用的工具</h3>
           <div class="status-rows" id="mcpBlock"></div>
           <div class="btn-row" id="mcpActions"></div>
-          <p class="foot">注册后，Copilot / CatPaw 等可直接调集群命令。完整对话仍在网页小助手里。</p>
+          <p class="foot">注册后，Copilot / CatPaw 等可直接调集群命令。日常问答用插件内小助手；图表和长对话在网页看板。</p>
         </div>
       </div>
     </section>
@@ -2148,6 +2153,7 @@ function buildWorkbenchHtml(webview) {
         btn('排队', 'queue', 'ghost'),
         btn('入口', 'gateway', 'ghost'),
         btn('配置文件', 'openConfig', 'ghost'),
+        btn('打开网页看板', 'openDashboard', 'ghost'),
         btn('用浏览器打开', 'openExternalBrowser', 'ghost')
       );
       const access = state.access || {};
@@ -2161,7 +2167,7 @@ function buildWorkbenchHtml(webview) {
           : '若刷不出集群，点「怎么用」里的登录按钮';
         const detail = document.createElement('div');
         detail.className = 'notice-detail';
-        detail.textContent = '图表和助手长对话在完整网页看板里；日常操作可以直接在插件里完成。';
+        detail.textContent = '日常操作与小助手在插件里；图表和长对话可开网页看板。';
         accessBox.append(title, detail);
       }
       el('kpiMore').textContent = connected
@@ -2218,10 +2224,11 @@ function buildWorkbenchHtml(webview) {
       );
       el('assistantActions').replaceChildren(
         btn(a.ready ? '打开小助手' : '配置小助手 API', a.ready ? 'openAssistant' : 'configureAssistant', 'primary'),
-        btn(a.ready ? '改配置' : '打开看板配置页', a.ready ? 'configureAssistant' : 'openAssistant', 'ghost')
+        btn(a.ready ? '改配置' : '配置小助手 API', 'configureAssistant', 'ghost'),
+        btn('打开网页看板', 'openDashboard', 'ghost')
       );
       el('assistantHint').textContent = a.ready
-        ? '聊天、看集群建议、危险操作会二次确认。'
+        ? '插件内快速问答；图表与长对话可开网页看板。写操作会二次确认。'
         : (a.setup_hint || '填主控能访问的模型地址、密钥和模型名。内网请用兼容网关。');
       el('mcpBlock').replaceChildren(
         statusRow('工具程序', m.ready ? '已找到' : '未找到', m.path || '一般在 bin/gpu-control-mcp', m.ready ? true : false),
@@ -2251,7 +2258,7 @@ function buildWorkbenchHtml(webview) {
       );
       el('accessActions').replaceChildren(
         btn('怎么用', 'openAccess', 'primary'),
-        btn('打开完整看板', 'openDashboard', 'ghost')
+        btn('打开网页看板', 'openDashboard', 'ghost')
       );
       el('noticeActions').replaceChildren(
         btn(unread > 0 ? ('查看全部 · ' + unread) : '打开公告页', 'openNotices', 'ghost')
@@ -2736,6 +2743,19 @@ let assistantPanel;
 let assistantReady = false;
 let assistantInitialPrompt = '';
 let assistantConversation = '';
+const ASSISTANT_CONV_KEY = 'computedeck.assistantConversation';
+
+function rememberAssistantConversation(id) {
+  assistantConversation = String(id || '').trim();
+  if (extensionContext) {
+    extensionContext.globalState.update(ASSISTANT_CONV_KEY, assistantConversation);
+  }
+}
+
+function restoreRememberedAssistantConversation() {
+  if (!extensionContext) return;
+  assistantConversation = String(extensionContext.globalState.get(ASSISTANT_CONV_KEY) || '').trim();
+}
 
 function buildAssistantPanelHtml(webview) {
   const nonce = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -2807,10 +2827,16 @@ function buildAssistantPanelHtml(webview) {
       padding: 0 4px; border-radius: 4px;
       background: color-mix(in srgb, var(--vscode-foreground) 8%, transparent);
     }
+    .bubble.markdown .md-code { margin: 6px 0; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+    .bubble.markdown .md-code > button {
+      display: block; width: 100%; text-align: right; border: 0; border-bottom: 1px solid var(--line);
+      background: color-mix(in srgb, var(--vscode-foreground) 5%, transparent); padding: 4px 8px; font-size: 11px;
+      color: var(--muted); cursor: pointer;
+    }
     .bubble.markdown pre {
-      margin: 6px 0; padding: 8px 10px; border-radius: 8px; overflow: auto;
+      margin: 0; padding: 8px 10px; overflow: auto;
       background: color-mix(in srgb, var(--vscode-foreground) 6%, transparent);
-      border: 1px solid var(--line); font-size: 12px; line-height: 1.45;
+      font-size: 12px; line-height: 1.45;
     }
     .bubble.markdown pre code { padding: 0; background: transparent; }
     .bubble.markdown .md-heading { margin: 8px 0 4px; font-size: 13px; font-weight: 700; }
@@ -2866,7 +2892,7 @@ function buildAssistantPanelHtml(webview) {
 <body>
   <header>
     <span class="mark">CD</span>
-    <div><div class="title">ComputeDeck 助手</div><div class="model" id="model">加载中…</div></div>
+    <div><div class="title">ComputeDeck 小助手</div><div class="model" id="model">加载中…</div></div>
     <span class="spacer"></span>
     <button type="button" id="historyBtn">历史</button>
     <button type="button" id="new">新对话</button>
@@ -2909,10 +2935,21 @@ function buildAssistantPanelHtml(webview) {
         '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
       })[ch]);
     }
+    function safeHref(url) {
+      const value = String(url || '').trim();
+      if (!value) return '#';
+      if (/^(https?:)?\\/\\//i.test(value)) return value;
+      if (value.startsWith('/') || value.startsWith('#')) return value;
+      return '#';
+    }
     function inlineMd(text) {
       let s = esc(text);
       s = s.replace(new RegExp('\`([^\`\\\\n]+)\`', 'g'), '<code>$1</code>');
       s = s.replace(/\\*\\*(.+?)\\*\\*/g, '<strong>$1</strong>');
+      s = s.replace(/\\[([^\\]]+)\\]\\(([^)\\s]+)\\)/g, (_m, label, url) => {
+        const href = safeHref(url);
+        return '<a href="' + esc(href) + '" target="_blank" rel="noopener noreferrer">' + label + '</a>';
+      });
       return s;
     }
     function renderMdText(text) {
@@ -3006,7 +3043,8 @@ function buildAssistantPanelHtml(webview) {
       for (let i = 0; i < parts.length; i += 3) {
         html += renderMdText(parts[i] || '');
         if (i + 2 < parts.length) {
-          html += '<pre><code>' + esc(parts[i + 2] || '') + '</code></pre>';
+          html += '<div class="md-code"><button type="button" class="ghost" data-copy-code>复制</button><pre><code>' +
+            esc(parts[i + 2] || '') + '</code></pre></div>';
         }
       }
       return html || ('<p>' + esc(text) + '</p>');
@@ -3074,17 +3112,20 @@ function buildAssistantPanelHtml(webview) {
       allow.addEventListener('click', () => {
         if (action.risk === 'destructive' && !armed) {
           armed = true;
+          card.dataset.armed = '1';
           allow.textContent = '再次确认';
-          meta.textContent = '再点一次确认执行；Esc 不是取消，请点拒绝。';
+          meta.textContent = '再点一次确认执行；按 Esc 或点拒绝可取消。';
           return;
         }
         card.dataset.state = 'running';
+        delete card.dataset.armed;
         allow.disabled = true;
         reject.disabled = true;
         vscode.postMessage({ type: 'execute', actionId: action.id, confirm: action.risk === 'destructive' ? 'EXECUTE' : true });
       });
       reject.addEventListener('click', () => {
         card.dataset.state = 'rejected';
+        delete card.dataset.armed;
         allow.disabled = true;
         reject.disabled = true;
         vscode.postMessage({ type: 'reject', actionId: action.id });
@@ -3119,6 +3160,28 @@ function buildAssistantPanelHtml(webview) {
     });
     document.getElementById('new').addEventListener('click', () => vscode.postMessage({ type: 'new' }));
     document.getElementById('settings').addEventListener('click', () => vscode.postMessage({ type: 'settings' }));
+    thread.addEventListener('click', async (ev) => {
+      const btn = ev.target.closest('[data-copy-code]');
+      if (!btn) return;
+      const code = btn.parentElement && btn.parentElement.querySelector('code');
+      if (!code) return;
+      try {
+        await navigator.clipboard.writeText(code.textContent || '');
+        btn.textContent = '已复制';
+        setTimeout(() => { btn.textContent = '复制'; }, 1200);
+      } catch (_) {
+        btn.textContent = '复制失败';
+      }
+    });
+    window.addEventListener('keydown', (ev) => {
+      if (ev.key !== 'Escape') return;
+      const card = thread.querySelector('.action[data-armed="1"]');
+      const reject = card && card.querySelector('.row button:not(.primary)');
+      if (reject && !reject.disabled) {
+        reject.click();
+        ev.preventDefault();
+      }
+    });
     document.getElementById('historyBtn').addEventListener('click', () => {
       const open = !history.classList.contains('open');
       history.classList.toggle('open', open);
@@ -3262,6 +3325,7 @@ async function pushAssistantThread(conversationId) {
   if (!assistantPanel) return;
   const id = String(conversationId || '').trim();
   if (!id) {
+    rememberAssistantConversation('');
     assistantPanel.webview.postMessage({
       type: 'loadThread',
       conversationId: '',
@@ -3271,7 +3335,7 @@ async function pushAssistantThread(conversationId) {
     return;
   }
   const data = await client.assistantSession(id);
-  assistantConversation = data.conversation_id || id;
+  rememberAssistantConversation(data.conversation_id || id);
   assistantPanel.webview.postMessage({
     type: 'loadThread',
     conversationId: assistantConversation,
@@ -3284,6 +3348,7 @@ function showAssistantPanel(prompt = '') {
   assistantInitialPrompt = prompt || '';
   if (assistantPanel) {
     assistantPanel.reveal(vscode.ViewColumn.Beside, false);
+    provider?.fire();
     if (assistantReady) {
       assistantPanel.webview.postMessage({
         type: 'init',
@@ -3342,7 +3407,7 @@ function showAssistantPanel(prompt = '') {
       return;
     }
     if (msg.type === 'new') {
-      assistantConversation = '';
+      rememberAssistantConversation('');
       try {
         await pushAssistantThread('');
       } catch (err) {
@@ -3382,7 +3447,7 @@ function showAssistantPanel(prompt = '') {
       try {
         await client.assistantArchiveSession(id, !!msg.archived);
         if (msg.archived && assistantConversation === id) {
-          assistantConversation = '';
+          rememberAssistantConversation('');
           await pushAssistantThread('');
         }
         assistantPanel?.webview.postMessage({ type: 'refreshHistory' });
@@ -3403,7 +3468,7 @@ function showAssistantPanel(prompt = '') {
       try {
         await client.assistantDeleteSession(id);
         if (assistantConversation === id) {
-          assistantConversation = '';
+          rememberAssistantConversation('');
           await pushAssistantThread('');
         }
         assistantPanel?.webview.postMessage({ type: 'refreshHistory' });
@@ -3420,7 +3485,7 @@ function showAssistantPanel(prompt = '') {
         const body = { message: text };
         if (assistantConversation) body.conversation_id = assistantConversation;
         const data = await client.assistantChat(body);
-        if (data.conversation_id) assistantConversation = data.conversation_id;
+        if (data.conversation_id) rememberAssistantConversation(data.conversation_id);
         assistantPanel?.webview.postMessage({
           type: 'reply',
           conversationId: assistantConversation,
@@ -3692,7 +3757,7 @@ function registerCommands(context) {
     });
   });
   cmd('computedeck.openDashboard', async () => {
-    showWorkbench();
+    await openControlUi('/#/actions', t('ComputeDeck · 网页看板'));
   });
   cmd('computedeck.openAssistant', async () => {
     await askAssistant();
@@ -3898,6 +3963,7 @@ function activate(context) {
   );
 
   startPolling();
+  restoreRememberedAssistantConversation();
   const controlRoot = findControlRoot();
   output.appendLine(t('ComputeDeck 已启动 · 地址 {0}', client.base()));
   if (controlRoot) {

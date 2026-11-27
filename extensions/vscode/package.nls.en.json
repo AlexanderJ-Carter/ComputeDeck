@@ -14,7 +14,7 @@
   "computedeck.command.refresh": "Refresh",
   "computedeck.command.openWorkbench": "Open Workbench",
   "computedeck.command.openAccess": "How to Use",
-  "computedeck.command.openDashboard": "Open Dashboard",
+  "computedeck.command.openDashboard": "Open Web Dashboard",
   "computedeck.command.openExternalBrowser": "Open Full Dashboard in Browser",
   "computedeck.command.login": "Password Login",
   "computedeck.command.setToken": "Set Login Key",

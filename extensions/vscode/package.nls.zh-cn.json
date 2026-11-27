@@ -14,7 +14,7 @@
   "computedeck.command.refresh": "刷新",
   "computedeck.command.openWorkbench": "打开工作台",
   "computedeck.command.openAccess": "怎么用",
-  "computedeck.command.openDashboard": "打开看板",
+  "computedeck.command.openDashboard": "打开网页看板",
   "computedeck.command.openExternalBrowser": "用浏览器打开完整看板",
   "computedeck.command.login": "密码登录",
   "computedeck.command.setToken": "设置登录密钥",

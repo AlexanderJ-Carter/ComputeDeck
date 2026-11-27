@@ -954,12 +954,17 @@ async function enterConsoleAfterAuth() {
   const route = currentRoute();
   setView(route.view, { updateHash: false });
   if (route.view === "config" && route.tab) setConfigTab(route.tab);
+  if (route.view === "cluster" && route.tab) pendingClusterFocus = route.tab;
   setBusy(true);
   try {
     await refresh(false);
     await loadSetup();
     await loadQuality();
     hideConsoleUnread();
+    await loadAssistantStatus();
+    restoreAssistantConversation({ render: false }).catch(() => { });
+    if (pendingClusterFocus) applyClusterFocus(pendingClusterFocus);
+    consumeAssistantDeepLink();
   } catch (err) {
     log(String(err.message || err));
   } finally {
@@ -6429,6 +6434,10 @@ async function boot() {
   restoreAiAnalyze();
 
   if (state.auth && state.auth.enabled && !state.auth.authenticated) {
+    const pendingRoute = currentRoute();
+    if (pendingRoute.view === "cluster" && pendingRoute.tab) {
+      pendingClusterFocus = pendingRoute.tab;
+    }
     return;
   }
 
