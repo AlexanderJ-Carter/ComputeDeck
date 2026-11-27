@@ -490,6 +490,12 @@ function renderMarkdownText(text) {
       i += 1;
       continue;
     }
+    const boldHeading = trimmed.match(/^\*\*(.+?)\*\*$/) || trimmed.match(/^__(.+?)__$/);
+    if (boldHeading) {
+      out.push(`<h4 class="md-heading">${renderInlineMarkdown(boldHeading[1])}</h4>`);
+      i += 1;
+      continue;
+    }
     if (/^>\s?/.test(trimmed)) {
       const quoted = [];
       while (i < lines.length && /^\s*>\s?/.test(lines[i])) {
@@ -511,7 +517,13 @@ function renderMarkdownText(text) {
     }
     if (/^[-*+]\s+/.test(trimmed)) {
       const items = [];
-      while (i < lines.length && /^\s*[-*+]\s+/.test(lines[i])) {
+      while (i < lines.length) {
+        const row = lines[i].trim();
+        if (!row) {
+          i += 1;
+          continue;
+        }
+        if (!/^\s*[-*+]\s+/.test(lines[i])) break;
         items.push(lines[i].replace(/^\s*[-*+]\s+/, ""));
         i += 1;
       }
@@ -520,7 +532,13 @@ function renderMarkdownText(text) {
     }
     if (/^\d+[.)]\s+/.test(trimmed)) {
       const items = [];
-      while (i < lines.length && /^\s*\d+[.)]\s+/.test(lines[i])) {
+      while (i < lines.length) {
+        const row = lines[i].trim();
+        if (!row) {
+          i += 1;
+          continue;
+        }
+        if (!/^\s*\d+[.)]\s+/.test(lines[i])) break;
         items.push(lines[i].replace(/^\s*\d+[.)]\s+/, ""));
         i += 1;
       }
@@ -533,6 +551,8 @@ function renderMarkdownText(text) {
       i < lines.length &&
       lines[i].trim() &&
       !/^(#{1,6})\s+/.test(lines[i].trim()) &&
+      !/^\*\*(.+?)\*\*$/.test(lines[i].trim()) &&
+      !/^__(.+?)__$/.test(lines[i].trim()) &&
       !/^[-*+]\s+/.test(lines[i].trim()) &&
       !/^\d+[.)]\s+/.test(lines[i].trim()) &&
       !/^\s*>\s?/.test(lines[i]) &&

@@ -429,6 +429,10 @@ class ClusterProvider {
     this.lastError = null;
   }
 
+  fire() {
+    this.emitter.fire();
+  }
+
   async refresh(showErrors = false) {
     try {
       const [overview, live, jobs, gateway, assistant, notices, auth] = await Promise.all([
@@ -450,7 +454,7 @@ class ClusterProvider {
         vscode.window.showErrorMessage(t('ComputeDeck: {0}', err.message || err));
       }
     }
-    this.emitter.fire();
+    this.fire();
     updateStatusBar(this.data, this.lastError);
     refreshWorkbench();
     refreshAccessHub();
@@ -679,18 +683,32 @@ class ClusterProvider {
         iconPath: new vscode.ThemeIcon('window'),
         command: { command: 'computedeck.openWorkbench', title: t('打开工作台') },
       }),
-      makeItem(t('打开小助手'), vscode.TreeItemCollapsibleState.None, {
-        description: assistant.ready
-          ? t('可用 · {0}', assistant.model || 'llm')
-          : assistant.enabled
-            ? t('已启用，待配置 API')
-            : t('未启用 · 点此配置'),
-        iconPath: new vscode.ThemeIcon(assistant.ready ? 'sparkle' : 'tools'),
-        command: {
-          command: assistant.ready ? 'computedeck.openAssistant' : 'computedeck.configureAssistant',
-          title: assistant.ready ? t('打开小助手') : t('配置小助手 API'),
-        },
-      })
+      makeItem(
+        assistantPanel ? t('小助手') : t('打开小助手'),
+        vscode.TreeItemCollapsibleState.None,
+        {
+          description: assistantPanel
+            ? t('已打开 · {0}', assistant.model || (assistant.ready ? 'llm' : t('未就绪')))
+            : assistant.ready
+              ? t('可用 · {0}', assistant.model || 'llm')
+              : assistant.enabled
+                ? t('已启用，待配置 API')
+                : t('未启用 · 点此配置'),
+          iconPath: new vscode.ThemeIcon(
+            assistantPanel ? 'comment-discussion' : assistant.ready ? 'sparkle' : 'tools'
+          ),
+          command: {
+            command: assistant.ready || assistantPanel
+              ? 'computedeck.openAssistant'
+              : 'computedeck.configureAssistant',
+            title: assistantPanel
+              ? t('小助手')
+              : assistant.ready
+                ? t('打开小助手')
+                : t('配置小助手 API'),
+          },
+        }
+      )
     );
     return sections;
   }
@@ -834,12 +852,12 @@ function buildAccessHubHtml(webview, state) {
     `script-src 'nonce-${nonce}'`,
     state.tryEmbed && state.browserUrl
       ? `frame-src ${(() => {
-          try {
-            return new URL(state.browserUrl).origin;
-          } catch (_) {
-            return 'http: https:';
-          }
-        })()} http: https:`
+        try {
+          return new URL(state.browserUrl).origin;
+        } catch (_) {
+          return 'http: https:';
+        }
+      })()} http: https:`
       : '',
   ]
     .filter(Boolean)
@@ -957,10 +975,9 @@ function buildAccessHubHtml(webview, state) {
       <div class="actions" id="aiActions" style="margin-top:12px"></div>
     </section>
 
-    ${
-      state.tryEmbed && safeEmbed
-        ? `<section class="embed-wrap"><iframe src="${safeEmbed}" title="ComputeDeck"></iframe></section>`
-        : ''
+    ${state.tryEmbed && safeEmbed
+      ? `<section class="embed-wrap"><iframe src="${safeEmbed}" title="ComputeDeck"></iframe></section>`
+      : ''
     }
   </div>
   <script nonce="${nonce}">
@@ -2775,8 +2792,11 @@ function buildAssistantPanelHtml(webview) {
       border: 1px solid var(--line); background: var(--soft);
     }
     .msg.user .bubble { background: var(--accent); color: var(--accent-ink); border-color: transparent; white-space: pre-wrap; }
-    .bubble.markdown p { margin: 0 0 7px; }
-    .bubble.markdown ul, .bubble.markdown ol { margin: 4px 0 8px; padding-left: 1.2em; }
+    .bubble.markdown p { margin: 0 0 6px; }
+    .bubble.markdown p:last-child { margin-bottom: 0; }
+    .bubble.markdown ul, .bubble.markdown ol { margin: 2px 0 8px; padding-left: 1.25em; }
+    .bubble.markdown li { margin: 1px 0; }
+    .bubble.markdown li > p { margin: 0; }
     .bubble.markdown table { border-collapse: collapse; width: 100%; font-size: 12px; margin: 8px 0; }
     .bubble.markdown th, .bubble.markdown td {
       border: 1px solid var(--line); padding: 5px 8px; text-align: left; vertical-align: top;
@@ -2910,6 +2930,12 @@ function buildAssistantPanelHtml(webview) {
           i += 1;
           continue;
         }
+        const boldHeading = trimmed.match(/^\\*\\*(.+?)\\*\\*$/) || trimmed.match(/^__(.+?)__$/);
+        if (boldHeading) {
+          out.push('<div class="md-heading">' + inlineMd(boldHeading[1]) + '</div>');
+          i += 1;
+          continue;
+        }
         if (/^>\\s?/.test(trimmed)) {
           const quoted = [];
           while (i < lines.length && /^\\s*>\\s?/.test(lines[i])) {
@@ -2937,7 +2963,10 @@ function buildAssistantPanelHtml(webview) {
         }
         if (/^[-*+]\\s+/.test(trimmed)) {
           const items = [];
-          while (i < lines.length && /^\\s*[-*+]\\s+/.test(lines[i])) {
+          while (i < lines.length) {
+            const row = lines[i].trim();
+            if (!row) { i += 1; continue; }
+            if (!/^\\s*[-*+]\\s+/.test(lines[i])) break;
             items.push(lines[i].replace(/^\\s*[-*+]\\s+/, ''));
             i += 1;
           }
@@ -2946,7 +2975,10 @@ function buildAssistantPanelHtml(webview) {
         }
         if (/^\\d+[.)]\\s+/.test(trimmed)) {
           const items = [];
-          while (i < lines.length && /^\\s*\\d+[.)]\\s+/.test(lines[i])) {
+          while (i < lines.length) {
+            const row = lines[i].trim();
+            if (!row) { i += 1; continue; }
+            if (!/^\\s*\\d+[.)]\\s+/.test(lines[i])) break;
             items.push(lines[i].replace(/^\\s*\\d+[.)]\\s+/, ''));
             i += 1;
           }
@@ -2957,6 +2989,7 @@ function buildAssistantPanelHtml(webview) {
         i += 1;
         while (i < lines.length && lines[i].trim() && !/^[-*+]\\s+/.test(lines[i].trim()) &&
           !/^\\d+[.)]\\s+/.test(lines[i].trim()) && !/^(#{1,6})\\s+/.test(lines[i].trim()) &&
+          !/^\\*\\*(.+?)\\*\\*$/.test(lines[i].trim()) && !/^__(.+?)__$/.test(lines[i].trim()) &&
           !/^\\s*>\\s?/.test(lines[i]) &&
           !(/\\|/.test(lines[i]) && i + 1 < lines.length && isSep(lines[i + 1]))) {
           para.push(lines[i]);
@@ -3061,14 +3094,19 @@ function buildAssistantPanelHtml(webview) {
       parent.append(card);
     }
 
+    function setBusy(next) {
+      busy = !!next;
+      send.disabled = busy;
+      input.disabled = busy;
+      input.placeholder = busy ? '正在查看集群…' : '输入问题，Enter 发送，Shift+Enter 换行';
+    }
     function sendText() {
       const text = input.value.trim();
       if (!text || busy) return;
       input.value = '';
       input.style.height = 'auto';
       addMessage('user', text);
-      busy = true;
-      send.disabled = true;
+      setBusy(true);
       vscode.postMessage({ type: 'ask', text });
     }
     send.addEventListener('click', sendText);
@@ -3154,8 +3192,7 @@ function buildAssistantPanelHtml(webview) {
         currentId = msg.conversationId || '';
         thread.innerHTML = '';
         lastAssistant = null;
-        busy = false;
-        send.disabled = false;
+        setBusy(false);
         const messages = msg.messages || [];
         if (!messages.length) {
           thread.innerHTML = currentId
@@ -3171,6 +3208,7 @@ function buildAssistantPanelHtml(webview) {
         return;
       }
       if (msg.type === 'thinking') {
+        setBusy(true);
         if (!lastAssistant || !lastAssistant.querySelector('.thinking')) {
           const wrap = addMessage('bot', '');
           const t = document.createElement('div');
@@ -3181,14 +3219,13 @@ function buildAssistantPanelHtml(webview) {
         return;
       }
       if (msg.type === 'reply') {
-        busy = false;
-        send.disabled = false;
+        setBusy(false);
         if (msg.conversationId) currentId = msg.conversationId;
         const thinking = lastAssistant && lastAssistant.querySelector('.thinking');
         if (thinking) thinking.remove();
         const reply = msg.reply || msg.error || '（无回复）';
         const bubble = lastAssistant && lastAssistant.querySelector('.bubble');
-        if (bubble && !bubble.textContent && !bubble.querySelector('p,table,ul')) {
+        if (bubble && !bubble.textContent && !bubble.querySelector('p,table,ul,ol,pre')) {
           setBubble(bubble, reply, true);
         } else {
           addMessage('bot', reply);
@@ -3211,8 +3248,7 @@ function buildAssistantPanelHtml(webview) {
         return;
       }
       if (msg.type === 'error') {
-        busy = false;
-        send.disabled = false;
+        setBusy(false);
         addMessage('bot', msg.error || '请求失败');
       }
     });
@@ -3265,9 +3301,11 @@ function showAssistantPanel(prompt = '') {
     { enableScripts: true, retainContextWhenHidden: true }
   );
   assistantPanel.webview.html = buildAssistantPanelHtml(assistantPanel.webview);
+  provider?.fire();
   assistantPanel.onDidDispose(() => {
     assistantPanel = undefined;
     assistantReady = false;
+    provider?.fire();
   });
   assistantPanel.webview.onDidReceiveMessage(async (msg) => {
     if (!msg || !msg.type) return;
@@ -3408,7 +3446,7 @@ function showAssistantPanel(prompt = '') {
           reply: data.reply || '',
           error: data.error || '',
         });
-        if (msg.type !== 'reject') provider.refresh(false).catch(() => {});
+        if (msg.type !== 'reject') provider.refresh(false).catch(() => { });
       } catch (err) {
         assistantPanel?.webview.postMessage({
           type: 'executed',
@@ -3464,7 +3502,7 @@ async function openNoticesNative() {
   if (!picked) return;
   try {
     await client.noticesMark([picked.notice.id], true);
-    provider.refresh(false).catch(() => {});
+    provider.refresh(false).catch(() => { });
   } catch (_) {
     // 标记已读失败不影响阅读
   }

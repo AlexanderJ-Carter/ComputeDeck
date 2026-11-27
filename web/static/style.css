@@ -4301,26 +4301,34 @@ summary:focus-visible,
 .assistant-msg.markdown h4,
 .assistant-msg.markdown h5,
 .assistant-msg.markdown h6,
+.assistant-msg.markdown .md-heading,
 .markdown h3,
 .markdown h4,
 .markdown h5,
-.markdown h6 {
-  margin: 10px 0 6px;
+.markdown h6,
+.markdown .md-heading {
+  margin: 10px 0 4px;
   font-size: 13px;
   line-height: 1.35;
+  font-weight: 700;
 }
 
 .assistant-msg.markdown ul,
 .assistant-msg.markdown ol,
 .markdown ul,
 .markdown ol {
-  margin: 4px 0 8px;
-  padding-left: 20px;
+  margin: 2px 0 8px;
+  padding-left: 1.25em;
 }
 
 .assistant-msg.markdown li,
 .markdown li {
-  margin: 2px 0;
+  margin: 1px 0;
+}
+
+.assistant-msg.markdown li > p,
+.markdown li > p {
+  margin: 0;
 }
 
 .assistant-msg.markdown code,
