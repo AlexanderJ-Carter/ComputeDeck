@@ -1101,6 +1101,16 @@ function showAccessHub(opts = {}) {
   });
 }
 
+async function openControlUi(hash = '/#/cluster', _title = '') {
+  const browserUrl = await resolveUiUrl(hash);
+  const targetUrl = await dashboardUrlWithTicket(browserUrl, hash);
+  try {
+    await vscode.commands.executeCommand('simpleBrowser.show', targetUrl);
+  } catch (_err) {
+    await vscode.env.openExternal(vscode.Uri.parse(targetUrl));
+  }
+}
+
 async function openControlUiExternal(hash = '') {
   const browserUrl = await resolveUiUrl(hash);
   await vscode.env.openExternal(vscode.Uri.parse(await dashboardUrlWithTicket(browserUrl, hash)));

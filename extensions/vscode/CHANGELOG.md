@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3.9
+
+- 修复节点「在大屏里看」报 `openControlUi is not defined`
+
 ## 1.3.8
 
 - 小助手历史对话：列表 / 打开 / 归档 / 删除；回复支持 Markdown 表格与加粗
